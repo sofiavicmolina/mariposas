@@ -287,7 +287,8 @@ for (let i = 0; i < foliage.count; i++) {
   const side = i % 2 ? 1 : -1, band = Math.floor(i / 35);
   const x = trailCenter(z) + side * (3.8 + band * 1.05 + plantRandom() * .9);
   const height = .38 + plantRandom() * (1.4 + band * .38);
-  plant.position.set(x, height * .66, z);
+  const clearance = Math.max(1, (controls.maxDistance + 1.4) / Math.hypot(x, z));
+  plant.position.set(x * clearance, height * .66, z * clearance);
   plant.scale.set(.45 + plantRandom() * .8, height, .6 + plantRandom() * .65);
   plant.rotation.y = plantRandom() * Math.PI;
   plant.updateMatrix();
