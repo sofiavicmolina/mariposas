@@ -258,7 +258,7 @@ grass.repeat.set(35, 35);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: grass, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-const trailCenter = z => 1.85 + .9 * Math.sin(z * .22) + .32 * Math.sin(z * .58);
+const trailCenter = z => 2.75 + .75 * Math.sin(z * .22) + .27 * Math.sin(z * .58);
 const trailVertices = [], trailUVs = [], trailIndices = [];
 for (let i = 0; i <= 144; i++) {
   const z = -24 + i / 3, center = trailCenter(z);
@@ -278,23 +278,55 @@ const gravel = terrainTexture('#bba37f', ['#75634b', '#e2d4ac', '#8d7d5c']);
 const trail = new THREE.Mesh(trailGeo, new THREE.MeshStandardMaterial({ map: gravel, roughness: 1 }));
 trail.receiveShadow = true; scene.add(trail);
 
-const plantRandom = rng(112);
-const foliage = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1 }), 210);
-const plant = new THREE.Object3D();
-const leafColors = ['#3d652f', '#567d3c', '#466d34', '#728c43'].map(color => new THREE.Color(color));
-for (let i = 0; i < foliage.count; i++) {
-  const z = -22 + (i % 35) * 1.3 + plantRandom() * .55;
-  const side = i % 2 ? 1 : -1, band = Math.floor(i / 35);
-  const x = trailCenter(z) + side * (3.8 + band * 1.05 + plantRandom() * .9);
-  const height = .38 + plantRandom() * (1.4 + band * .38);
-  const clearance = Math.max(1, (controls.maxDistance + 1.4) / Math.hypot(x, z));
-  plant.position.set(x * clearance, height * .66, z * clearance);
-  plant.scale.set(.45 + plantRandom() * .8, height, .6 + plantRandom() * .65);
-  plant.rotation.y = plantRandom() * Math.PI;
-  plant.updateMatrix();
-  foliage.setMatrixAt(i, plant.matrix); foliage.setColorAt(i, leafColors[i % leafColors.length]);
-}
-scene.add(foliage);
+// Árboles de copa extendida con troncos y ramas facetados.
+const treeRandom = rng(112);
+const treeSites = [
+  [-5.6, -7.6], [-8.5, -5.2], [-9.6, -1.7], [-9, 4.7], [-6, 7.6],
+  [6.6, -7.1], [8.7, -4.1], [9.7, .6], [8.2, 5.6], [6.3, 8.1],
+  [-3, -10], [-6.4, -11.8], [-10, -10.7], [-12, -6.8],
+  [4.9, -11.5], [8.9, -11], [12, -8.3], [13, -3],
+  [-1.7, -15], [-5.5, -16], [-9, -17.1], [5, -16], [8, -18], [12, -15]
+];
+const branchCount = 5, crownsPerBranch = 3;
+const bark = new THREE.MeshStandardMaterial({ map: woodTexture(true), color: '#806044', roughness: 1, flatShading: true });
+const leaves = new THREE.MeshStandardMaterial({ roughness: .95, flatShading: true });
+const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(.12, .23, 1, 8), bark, treeSites.length);
+const branches = new THREE.InstancedMesh(new THREE.CylinderGeometry(.035, .10, 1, 6), bark, treeSites.length * branchCount);
+const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), leaves, treeSites.length * branchCount * crownsPerBranch);
+const piece = new THREE.Object3D(), up = new THREE.Vector3(0, 1, 0), direction = new THREE.Vector3();
+const leafColors = ['#315924', '#3f6e2a', '#527f35', '#60883c', '#39642a'].map(color => new THREE.Color(color));
+treeSites.forEach(([x, z], i) => {
+  const size = .85 + treeRandom() * .5, height = 2.45 * size;
+  const phase = treeRandom() * 2 * Math.PI;
+  piece.position.set(x, height / 2, z);
+  piece.scale.set(size, height, size);
+  piece.rotation.set(0, phase, 0);
+  piece.updateMatrix(); trunks.setMatrixAt(i, piece.matrix);
+  for (let j = 0; j < branchCount; j++) {
+    const angle = phase + j * 2 * Math.PI / branchCount;
+    const reach = (.94 + treeRandom() * .48) * size;
+    const base = new THREE.Vector3(x, height * (.57 + j * .046), z);
+    const tip = new THREE.Vector3(x + Math.cos(angle) * reach, height + (.03 + treeRandom() * .35) * size, z + Math.sin(angle) * reach);
+    direction.subVectors(tip, base);
+    piece.position.copy(base).lerp(tip, .5);
+    piece.scale.set(size, direction.length(), size);
+    piece.quaternion.setFromUnitVectors(up, direction.normalize());
+    const branchIndex = i * branchCount + j;
+    piece.updateMatrix(); branches.setMatrixAt(branchIndex, piece.matrix);
+    for (let k = 0; k < crownsPerBranch; k++) {
+      const offset = (k - 1) * .47 * size;
+      const radius = (.66 + treeRandom() * .34) * size;
+      piece.position.set(tip.x + Math.cos(angle) * offset, tip.y + (k === 0 ? .44 : .21) * size, tip.z + Math.sin(angle) * offset);
+      piece.scale.set(radius * 1.16, radius * .67, radius);
+      piece.rotation.set(0, angle + k, 0);
+      piece.updateMatrix();
+      const index = branchIndex * crownsPerBranch + k;
+      crowns.setMatrixAt(index, piece.matrix);
+      crowns.setColorAt(index, leafColors[Math.floor(treeRandom() * leafColors.length)]);
+    }
+  }
+});
+scene.add(trunks, branches, crowns);
 
 const panel = new THREE.Group(); panel.position.y = PANEL_Y; scene.add(panel);
 const backMat = new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: .8 });
