@@ -10,12 +10,12 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:#f8f6f0;color:#2b2119;font:16px/1.5 Poppins,system-ui,sans-serif;text-align:center}
-main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px;height:100%;max-width:1240px;margin:auto;padding:22px clamp(12px,4vw,48px) 16px}
+main{display:grid;grid-template-rows:auto minmax(0,1fr);gap:14px;height:100%;max-width:1120px;margin:auto;padding:22px clamp(12px,4vw,48px) 16px}
 h1{font-size:clamp(20px,4vw,36px);line-height:1.15;margin:0 0 6px}
-header p,.help{margin:0;font-size:clamp(12px,2vw,14px)}
+header p{margin:0;font-size:clamp(12px,2vw,14px)}
 .scene{position:relative;overflow:hidden;border-radius:14px;background:#bfe3f5}
 #c{width:100%;height:100%;display:block;touch-action:none}
-.score{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:20px;background:#fffaf0;color:#292015;font-size:13px;font-weight:600;pointer-events:none}
+.score{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:20px;background:#30271f;color:#fff8ec;font-size:13px;font-weight:600;pointer-events:none}
 .dots{display:flex;gap:5px}
 .dots i{width:12px;height:12px;border-radius:50%;border:2px solid var(--c)}
 .dots i.on{background:var(--c)}
@@ -28,11 +28,11 @@ button:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
 <main>
   <header><h1>Laberinto de mariposas</h1><p>Lleva cada mariposa hasta el aro de su puerta.</p></header>
   <section class="scene" aria-label="Laberinto interactivo">
-    <canvas id="c" aria-label="Tablero 3D con cuatro laberintos y mariposas"></canvas>
+    <canvas id="c" aria-label="Tablero 3D con cuatro laberintos y mariposas" aria-describedby="instructions"></canvas>
     <div class="score"><span id="cnt" role="status">0 / 4</span><div class="dots" id="dots" aria-hidden="true"></div></div>
     <div id="win" hidden><strong>¡Todas las puertas abiertas!</strong><br><button id="again">Jugar otra vez</button></div>
   </section>
-  <p class="help">Arrastra una mariposa para moverla o arrastra el fondo para girar el tablero.</p>
+  <p id="instructions" hidden>Arrastra una mariposa para moverla o arrastra el fondo para girar el tablero.</p>
 </main>
 
 <script type="importmap">
@@ -59,52 +59,57 @@ const YELLOW = { wing: '#ffc21a', dark: '#7a4a00' };
 // ---------- Medidas (metros) y cuadrícula ----------
 const C = 0.05, GX = 38, GY = 22;
 const W = GX * C, H = GY * C, T = 0.03, PANEL_Y = 1.02;
-const MW = 3, MH = 4, PITCH = 3, TIP = 6, FILLET = 0.018;
+const LOCK_ROW = 15, FILLET = 0.018;
 const cx = i => -W/2 + C * (i + 0.5), cy = j => H/2 - C * (j + 0.5);
 // cuatro columnas: laberinto arriba, ranura-llave que baja, puerta a la derecha de la cerradura
 const COLS = [0, 1, 2, 3].map(i => {
   const x0 = 2 + 9 * i, oy = 2;
   return {
-    ox: x0, oy, goal: [0, MH - 1],
+    ox: x0, oy,
     door: { left: -W/2 + C * (x0 + 2), right: -W/2 + C * (x0 + 7), top: H/2 - C * 15, bottom: H/2 - C * 20 }
   };
 });
 const DW = 0.25, DH = 0.25, DT = 0.012;
 
-// ---------- Laberintos perfectos (árbol, sin bucles) ----------
+// ---------- Recorridos del tablero de referencia ----------
 const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-function buildMazes(seed) {
+const ROUTES = [
+  { start: [3, 3], paths: [
+    [[0, 0], [0, 6]],
+    [[0, 3], [3, 3], [3, 0], [6, 0], [6, 9]],
+    [[6, 6], [3, 6], [3, 9], [0, 9], [0, LOCK_ROW]]
+  ] },
+  { start: [6, 3], paths: [
+    [[0, 3], [0, 0], [6, 0], [6, 9], [3, 9]],
+    [[3, 0], [3, 6], [0, 6], [0, LOCK_ROW]]
+  ] },
+  { start: [3, 6], paths: [
+    [[0, 0], [6, 0], [6, 9], [3, 9], [3, 6]],
+    [[3, 0], [3, 3], [0, 3], [0, LOCK_ROW]]
+  ] },
+  { start: [0, 6], paths: [
+    [[0, 6], [0, 0], [6, 0], [6, 3]],
+    [[3, 0], [3, 6], [6, 6], [6, 9], [0, 9], [0, LOCK_ROW]]
+  ] }
+];
+function buildMazes() {
   const mask = new Uint8Array(GX * GY);
-  const set = (i, j) => { mask[j * GX + i] = 1; };
-  const nets = COLS.map((q, qi) => {
-    const rand = rng(seed * 7919 + qi * 104729 + 1);
-    const g = (a, b) => [q.ox + a * PITCH, q.oy + b * PITCH];
-    const visited = new Set(), links = [], key = (a, b) => a + ',' + b;
-    const stack = [[...q.goal]]; visited.add(key(...q.goal));
-    while (stack.length) {
-      const [a, b] = stack[stack.length - 1];
-      const nb = [[1,0],[-1,0],[0,1],[0,-1]].map(([da, db]) => [a + da, b + db])
-        .filter(([na, nb2]) => na >= 0 && nb2 >= 0 && na < MW && nb2 < MH && !visited.has(key(na, nb2)));
-      if (!nb.length) { stack.pop(); continue; }
-      const n = nb[Math.floor(rand() * nb.length)];
-      visited.add(key(...n)); links.push([[a, b], n]); stack.push(n);
-    }
-    const adj = new Map();
-    links.forEach(([p, r]) => { [[p, r], [r, p]].forEach(([u, v]) => { const k = key(...u); (adj.get(k) || adj.set(k, []).get(k)).push(v); }); });
-    const dist = new Map([[key(...q.goal), 0]]), queue = [q.goal]; let far = q.goal;
-    while (queue.length) { const u = queue.shift(); for (const v of adj.get(key(...u)) || []) if (!dist.has(key(...v))) { dist.set(key(...v), dist.get(key(...u)) + 1); queue.push(v); if (dist.get(key(...v)) > dist.get(key(...far))) far = v; } }
+  const nets = COLS.map((q, i) => {
+    const { start, paths } = ROUTES[i];
+    const point = ([x, y]) => [cx(q.ox + x), cy(q.oy + y)];
     const segs = [];
-    for (let a = 0; a < MW; a++) for (let b = 0; b < MH; b++) set(...g(a, b));
-    links.forEach(([p, r]) => {
-      const [i0, j0] = g(...p), [i1, j1] = g(...r);
-      for (let s = 0; s <= PITCH; s++) set(i0 + (i1 - i0) * s / PITCH, j0 + (j1 - j0) * s / PITCH);
-      segs.push([[cx(i0), cy(j0)], [cx(i1), cy(j1)]]);
-    });
-    const [gi, gj] = g(...q.goal);
-    for (let s = 1; s <= TIP; s++) set(gi, gj + s);
-    segs.push([[cx(gi), cy(gj)], [cx(gi), cy(gj + TIP)]]);
-    const [si, sj] = g(...far);
-    return { segs, start: [cx(si), cy(sj)], lock: [cx(gi), cy(gj + TIP)] };
+    for (const path of paths) {
+      for (let j = 1; j < path.length; j++) {
+        const [x0, y0] = path[j - 1], [x1, y1] = path[j];
+        const dx = Math.sign(x1 - x0), dy = Math.sign(y1 - y0);
+        const steps = Math.abs(x1 - x0) + Math.abs(y1 - y0);
+        for (let k = 0; k <= steps; k++) {
+          mask[(q.oy + y0 + dy * k) * GX + q.ox + x0 + dx * k] = 1;
+        }
+        segs.push([point(path[j - 1]), point(path[j])]);
+      }
+    }
+    return { segs, start: point(start), lock: point([0, LOCK_ROW]) };
   });
   return { mask, nets };
 }
@@ -191,6 +196,15 @@ function woodTexture(vertical = false) {
 }
 function drawPanel() {
   paintWood(g, tc.width, tc.height);
+  const instructions = document.getElementById('instructions').textContent;
+  const bannerWidth = tc.width * .84;
+  g.fillStyle = '#30271f';
+  g.fillRect((tc.width - bannerWidth) / 2, 18, bannerWidth, 57);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff8ec';
+  const size = fitText(g, instructions, bannerWidth - 36, 39, 700, 'Poppins, sans-serif');
+  g.font = `700 ${size}px Poppins, sans-serif`;
+  g.fillText(instructions, tc.width / 2, 47);
   COLS.forEach((q, i) => {
     const d = q.door, [x0, y0] = P(d.left, d.top), w = DW * TP, h = DH * TP, col = DOOR_COLORS[i], tx = TEXTS[i];
     g.fillStyle = 'rgba(60,25,0,.35)'; g.fillRect(x0 - 8, y0 - 8, w + 16, h + 16);           // marco/sombra
@@ -209,7 +223,7 @@ function drawPanel() {
     const firstY = y0 + 80 + (h - 96 - visibleLines.length * lh) / 2;
     visibleLines.forEach((line, k) => g.fillText(line, x0 + w / 2, firstY + k * lh));
     // cerradura: placa alrededor del final de la ranura
-    const [lx, ly] = P(cx(q.ox), cy(q.oy + (MH - 1) * PITCH + TIP));
+    const [lx, ly] = P(cx(q.ox), cy(q.oy + LOCK_ROW));
     g.fillStyle = 'rgba(255,245,225,.55)'; g.beginPath(); g.arc(lx, ly, 0.072 * TP, 0, 7); g.fill();
   });
 }
@@ -361,13 +375,13 @@ const darkM = new THREE.MeshStandardMaterial({ color: '#2c2c2c', metalness: .6, 
   cap.position.set(s * (W/2 + 0.045), 1.85, 0); scene.add(cap);
 });
 const boltG = new THREE.CylinderGeometry(0.014, 0.014, 0.008, 18); boltG.rotateX(Math.PI / 2);
-[[-1, 1], [1, 1], [-1, -1], [1, -1], [-1, 0], [1, 0], [0, 1], [0, -1]].forEach(([sx, sy]) => [1, -1].forEach(sz => {
+[[-1, 1], [1, 1], [-1, -1], [1, -1], [-1, 0], [1, 0], [0, -1]].forEach(([sx, sy]) => [1, -1].forEach(sz => {
   const b = new THREE.Mesh(boltG, darkM); b.position.set(sx * (W/2 - 0.035), sy * (H/2 - 0.035), sz * (T/2 + 0.004)); panel.add(b);
 }));
 const ringMats = COLS.map((q, i) => new THREE.MeshStandardMaterial({ color: DOOR_COLORS[i], roughness: .4, metalness: .2, emissive: DOOR_COLORS[i], emissiveIntensity: 0 }));
 COLS.forEach((q, i) => {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.0045, 12, 48), ringMats[i]);
-  ring.position.set(cx(q.ox), cy(q.oy + (MH - 1) * PITCH + TIP), T/2 + 0.003); panel.add(ring);
+  ring.position.set(cx(q.ox), cy(q.oy + LOCK_ROW), T/2 + 0.003); panel.add(ring);
 });
 
 // ---------- Puertas tipo casillero ----------
@@ -487,9 +501,8 @@ const flies = COLS.map((q, i) => {
 const pickables = []; flies.forEach(f => f.root.traverse(o => { if (o.isMesh) pickables.push(o); }));
 
 // ---------- Estado ----------
-let NETS = [], seed = 1;
+const { mask, nets: NETS } = buildMazes();
 const place = f => f.root.position.set(f.p.x, f.p.y, 0);
-function newMaze(s) { seed = s; const { mask, nets } = buildMazes(seed); NETS = nets; buildPanel(buildHoles(mask)); reset(); }
 function reset() {
   flies.forEach((f, i) => { f.p.set(...NETS[i].start); f.ang = f.angT = 0; f.inLock = false; place(f); });
   doors.forEach(d => d.target = 0); updateScore();
@@ -558,7 +571,7 @@ function updateScore() {
   dots.forEach((el, i) => { el.classList.toggle('on', flies[i].inLock); el.title = TEXTS[i].title; });
   win.hidden = n !== 4;
 }
-document.getElementById('again').addEventListener('click', () => newMaze(seed + 1));
+document.getElementById('again').addEventListener('click', reset);
 
 // ---------- Interacción ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
@@ -584,7 +597,7 @@ function resize() {
   const { clientWidth: w, clientHeight: h } = canvas;
   if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.40, .40 / camera.aspect)));
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.33, .38 / camera.aspect)));
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(canvas); resize();
@@ -592,7 +605,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clock = new THREE.Clock();
 const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
-newMaze(1);
+buildPanel(buildHoles(mask));
+reset();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   if (drag && drag.target) moveToward(drag, drag.target); else flies.forEach(f => f.speed *= 0.85);
