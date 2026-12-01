@@ -331,11 +331,14 @@ const doors = COLS.map((q, i) => {
 
 // ---------- Mariposas (todas amarillas) ----------
 const WING = [
-  ['m', 0.004, 0.002],
-  ['b', 0.018, 0.05, 0.066, 0.064, 0.063, 0.026],
-  ['b', 0.061, 0.006, 0.032, 0.001, 0.007, -0.002],
-  ['b', 0.032, -0.008, 0.052, -0.03, 0.042, -0.047],
-  ['b', 0.033, -0.06, 0.011, -0.038, 0.004, -0.01]
+  ['m', 0.004, 0.017],
+  ['b', 0.017, 0.037, 0.043, 0.055, 0.061, 0.055],
+  ['b', 0.068, 0.055, 0.067, 0.048, 0.066, 0.038],
+  ['b', 0.064, 0.022, 0.063, 0.002, 0.049, -0.001],
+  ['b', 0.061, -0.009, 0.060, -0.022, 0.051, -0.034],
+  ['b', 0.046, -0.042, 0.037, -0.048, 0.027, -0.051],
+  ['b', 0.012, -0.057, 0.008, -0.034, 0.004, -0.013],
+  ['b', 0.003, -0.004, 0.003, 0.009, 0.004, 0.017]
 ];
 function wingTo(target, map) {
   WING.forEach(([op, ...a]) => {
@@ -351,17 +354,29 @@ function wingTexture(col) {
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   const map = (px, py) => [px / 0.068 * S, (1 - (py + 0.065) / 0.13) * S];
   x.beginPath(); wingTo(x, map); x.closePath(); x.save(); x.clip();
-  const rg = x.createRadialGradient(0, S / 2, 10, 0, S / 2, S * 0.95);
-  rg.addColorStop(0, '#fff6d8'); rg.addColorStop(0.25, col.wing); rg.addColorStop(1, '#ffab00');
+  const rg = x.createLinearGradient(0, 25, S * .42, S);
+  rg.addColorStop(0, '#fff34a');
+  rg.addColorStop(.54, '#ffdf0d');
+  rg.addColorStop(1, col.wing);
   x.fillStyle = rg; x.fillRect(0, 0, S, S);
-  x.strokeStyle = col.dark; x.lineWidth = 3; x.globalAlpha = .5;
-  [[230, 40], [240, 110], [180, 30], [170, 215], [120, 235]].forEach(([ex, ey]) => { x.beginPath(); x.moveTo(6, S / 2); x.quadraticCurveTo(ex * .5, (ey + S / 2) / 2 - 10, ex, ey); x.stroke(); });
-  x.globalAlpha = 1;
-  x.beginPath(); wingTo(x, map); x.closePath(); x.lineWidth = 30; x.strokeStyle = '#2a1d16'; x.stroke();
-  x.fillStyle = '#fff';
-  [[215, 50], [236, 78], [232, 108], [150, 222], [175, 205]].forEach(([px, py]) => { x.beginPath(); x.arc(px, py, 7, 0, 7); x.fill(); });
-  x.fillStyle = '#2a1d16'; x.beginPath(); x.arc(150, 80, 15, 0, 7); x.fill();
-  x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(150, 80, 6, 0, 7); x.fill();
+  x.strokeStyle = col.dark; x.lineWidth = 2; x.globalAlpha = .22;
+  const [rootX, rootY] = map(0.006, 0.001);
+  const veins = [
+    [0.034, 0.040, 0.062, 0.052],
+    [0.039, 0.030, 0.065, 0.032],
+    [0.035, 0.012, 0.064, 0.015],
+    [0.034, 0.003, 0.056, 0.002],
+    [0.038, -0.008, 0.057, -0.019],
+    [0.030, -0.018, 0.045, -0.041],
+    [0.017, -0.022, 0.029, -0.051]
+  ];
+  veins.forEach(([cx, cy, ex, ey]) => {
+    x.beginPath(); x.moveTo(rootX, rootY);
+    x.quadraticCurveTo(...map(cx, cy), ...map(ex, ey)); x.stroke();
+  });
+  x.globalAlpha = .6;
+  x.beginPath(); wingTo(x, map); x.closePath();
+  x.lineWidth = 4; x.strokeStyle = col.dark; x.stroke();
   x.restore();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
