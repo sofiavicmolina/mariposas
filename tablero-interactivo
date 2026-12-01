@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laberinto de mariposas 3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: juguetón, de parque infantil, cálido y táctil.
+IDEA: un panel sensorial de patio con laberintos y casilleros de colores que se abren con una mariposa-llave.
+PICTURE: la escena 3D a pantalla completa: panel naranja, cuatro columnas, puertas con texto.
+COLOUR and TYPE: naranja del panel, puertas azul/rojo/turquesa/índigo, mariposas amarillas; Baloo 2 + Nunito.
+LAYOUT: escena completa, título y marcador flotando arriba, ayuda abajo, editor de textos en un panel.
+*/
+:root{color-scheme:light dark;--ink:#2b1a0e;--card:rgba(255,250,242,.92);--org:#f0943a;--line:rgba(43,26,14,.18)}
+:root[data-theme=dark]{--ink:#fbeedd;--card:rgba(30,22,16,.9);--line:rgba(251,238,221,.2)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#fbeedd;--card:rgba(30,22,16,.9);--line:rgba(251,238,221,.2)}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfe3f5;font:16px/1.5 Nunito,system-ui,sans-serif;color:var(--ink)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:fixed;left:16px;right:16px;top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;pointer-events:none}
+.pill{pointer-events:auto;background:var(--card);backdrop-filter:blur(8px);border-radius:18px;padding:10px 16px;box-shadow:0 6px 20px rgba(60,30,0,.15)}
+h1{font:800 clamp(20px,3.4vw,32px)/1.05 "Baloo 2",sans-serif;margin:0}
+.sub{font-size:14px;opacity:.8}
+.score{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.dots{display:flex;gap:6px}
+.dots i{width:18px;height:18px;border-radius:5px;border:2px solid var(--c);display:block;transition:.3s}
+.dots i.on{background:var(--c);box-shadow:0 0 10px var(--c)}
+button{font:700 15px Nunito,sans-serif;min-height:44px;padding:0 16px;border:0;border-radius:14px;background:var(--org);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--org)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
+.help{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);max-width:calc(100% - 32px);text-align:center;font-size:14px}
+#win{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.8);opacity:0;pointer-events:none;transition:.4s;text-align:center;padding:22px 30px}
+#win.show{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto}
+#win b{display:block;font:800 30px/1.1 "Baloo 2",sans-serif}
+#editor{position:fixed;inset:0;display:none;place-items:center;background:rgba(20,10,0,.35);padding:16px}
+#editor.show{display:grid}
+#editor .pill{width:min(760px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:20px}
+#editor h2{font:800 24px/1.1 "Baloo 2",sans-serif;margin:0 0 4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;margin:14px 0}
+fieldset{border:2px solid var(--c);border-radius:14px;padding:10px 12px;margin:0}
+legend{font-weight:800;padding:0 6px}
+label{display:block;font-size:13px;font-weight:700;margin-top:6px}
+input,textarea{width:100%;font:16px Nunito,sans-serif;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+textarea{min-height:74px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Panel 3D con laberintos, mariposas-llave y puertas con texto"></canvas>
+<div class="hud">
+  <div class="pill"><h1>Laberinto de mariposas</h1><div class="sub">Cada mariposa es una llave: llévala a su cerradura para abrir la puerta</div></div>
+  <div class="pill score"><span id="cnt">0 / 4</span><div class="dots" id="dots"></div><button id="edit" class="ghost">Editar textos</button><button id="reset">Reiniciar</button><button id="newmaze" class="ghost">Nuevo laberinto</button></div>
+</div>
+<div class="pill help">Arrastra la mariposa hasta el aro de su puerta para abrirla · sácala para cerrarla · arrastra el fondo para girar</div>
+<div class="pill" id="win"><b>¡Todas las puertas abiertas!</b>Las cuatro mariposas encontraron su cerradura.<br><br><button id="again">Jugar otra vez</button></div>
+<div id="editor" role="dialog" aria-modal="true" aria-labelledby="edT">
+  <form class="pill" id="edForm">
+    <h2 id="edT">Textos de las puertas</h2>
+    <div class="sub">El título y el subtítulo van al frente de la puerta; el texto aparece adentro al abrirla.</div>
+    <div class="grid" id="edGrid"></div>
+    <div class="row"><button type="button" class="ghost" id="edDefault">Restaurar ejemplo</button><button type="button" class="ghost" id="edCancel">Cancelar</button><button type="submit">Guardar</button></div>
+  </form>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+{
+// ---------- Textos de las puertas (editables) ----------
+const DEFAULT_TEXTS = [
+  { title: 'Huevo',     sub: 'Etapa 1', text: 'La mariposa pone huevos diminutos debajo de las hojas. De cada uno saldrá una oruga.' },
+  { title: 'Oruga',     sub: 'Etapa 2', text: 'La oruga come hojas sin parar y crece tanto que cambia de piel varias veces.' },
+  { title: 'Crisálida', sub: 'Etapa 3', text: 'La oruga se envuelve y descansa. Por dentro, su cuerpo se transforma por completo.' },
+  { title: 'Mariposa',  sub: 'Etapa 4', text: 'Sale una mariposa con alas de colores. Vuela de flor en flor bebiendo néctar.' }
+];
+let TEXTS;
+try { TEXTS = JSON.parse(localStorage.getItem('mariposas-textos')) || null; } catch (e) { TEXTS = null; }
+if (!Array.isArray(TEXTS) || TEXTS.length !== 4) TEXTS = DEFAULT_TEXTS.map(t => ({ ...t }));
+
+const DOOR_COLORS = ['#1f6fd1', '#e0392f', '#1f9a8f', '#3d4fb8'];
+const YELLOW = { wing: '#ffc21a', dark: '#7a4a00' };
+
+// ---------- Medidas (metros) y cuadrícula ----------
+const C = 0.05, GX = 38, GY = 22;
+const W = GX * C, H = GY * C, T = 0.03, PANEL_Y = 1.02;
+const MW = 3, MH = 4, PITCH = 3, TIP = 6, FILLET = 0.018;
+const cx = i => -W/2 + C * (i + 0.5), cy = j => H/2 - C * (j + 0.5);
+// cuatro columnas: laberinto arriba, ranura-llave que baja, puerta a la derecha de la cerradura
+const COLS = [0, 1, 2, 3].map(i => {
+  const x0 = 2 + 9 * i, oy = 2;
+  return {
+    ox: x0, oy, goal: [0, MH - 1],
+    door: { left: -W/2 + C * (x0 + 2), right: -W/2 + C * (x0 + 7), top: H/2 - C * 15, bottom: H/2 - C * 20 }
+  };
+});
+const DW = 0.25, DH = 0.25, DT = 0.012;
+
+// ---------- Laberintos perfectos (árbol, sin bucles) ----------
+const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+function buildMazes(seed) {
+  const mask = new Uint8Array(GX * GY);
+  const set = (i, j) => { mask[j * GX + i] = 1; };
+  const nets = COLS.map((q, qi) => {
+    const rand = rng(seed * 7919 + qi * 104729 + 1);
+    const g = (a, b) => [q.ox + a * PITCH, q.oy + b * PITCH];
+    const visited = new Set(), links = [], key = (a, b) => a + ',' + b;
+    const stack = [[...q.goal]]; visited.add(key(...q.goal));
+    while (stack.length) {
+      const [a, b] = stack[stack.length - 1];
+      const nb = [[1,0],[-1,0],[0,1],[0,-1]].map(([da, db]) => [a + da, b + db])
+        .filter(([na, nb2]) => na >= 0 && nb2 >= 0 && na < MW && nb2 < MH && !visited.has(key(na, nb2)));
+      if (!nb.length) { stack.pop(); continue; }
+      const n = nb[Math.floor(rand() * nb.length)];
+      visited.add(key(...n)); links.push([[a, b], n]); stack.push(n);
+    }
+    const adj = new Map();
+    links.forEach(([p, r]) => { [[p, r], [r, p]].forEach(([u, v]) => { const k = key(...u); (adj.get(k) || adj.set(k, []).get(k)).push(v); }); });
+    const dist = new Map([[key(...q.goal), 0]]), queue = [q.goal]; let far = q.goal;
+    while (queue.length) { const u = queue.shift(); for (const v of adj.get(key(...u)) || []) if (!dist.has(key(...v))) { dist.set(key(...v), dist.get(key(...u)) + 1); queue.push(v); if (dist.get(key(...v)) > dist.get(key(...far))) far = v; } }
+    const segs = [];
+    for (let a = 0; a < MW; a++) for (let b = 0; b < MH; b++) set(...g(a, b));
+    links.forEach(([p, r]) => {
+      const [i0, j0] = g(...p), [i1, j1] = g(...r);
+      for (let s = 0; s <= PITCH; s++) set(i0 + (i1 - i0) * s / PITCH, j0 + (j1 - j0) * s / PITCH);
+      segs.push([[cx(i0), cy(j0)], [cx(i1), cy(j1)]]);
+    });
+    const [gi, gj] = g(...q.goal);
+    for (let s = 1; s <= TIP; s++) set(gi, gj + s);
+    segs.push([[cx(gi), cy(gj)], [cx(gi), cy(gj + TIP)]]);
+    const [si, sj] = g(...far);
+    return { segs, start: [cx(si), cy(sj)], lock: [cx(gi), cy(gj + TIP)] };
+  });
+  return { mask, nets };
+}
+
+// ---------- Contorno exacto de ranuras con esquinas redondeadas ----------
+function buildHoles(mask) {
+  const M = (i, j) => i >= 0 && j >= 0 && i < GX && j < GY && mask[j * GX + i] === 1;
+  const next = new Map(), vk = (i, j) => i + ',' + j;
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    if (!M(i, j)) continue;
+    if (!M(i, j - 1)) next.set(vk(i, j), [i + 1, j]);
+    if (!M(i + 1, j)) next.set(vk(i + 1, j), [i + 1, j + 1]);
+    if (!M(i, j + 1)) next.set(vk(i + 1, j + 1), [i, j + 1]);
+    if (!M(i - 1, j)) next.set(vk(i, j + 1), [i, j]);
+  }
+  const used = new Set(), holes = [];
+  for (const k of next.keys()) {
+    if (used.has(k)) continue;
+    const loop = []; let cur = k;
+    while (!used.has(cur)) { used.add(cur); loop.push(cur.split(',').map(Number)); cur = vk(...next.get(cur)); }
+    const pts = loop.filter((v, n) => {
+      const a = loop[(n - 1 + loop.length) % loop.length], b = loop[(n + 1) % loop.length];
+      return (v[0] - a[0]) * (b[1] - v[1]) - (v[1] - a[1]) * (b[0] - v[0]) !== 0;
+    }).map(([i, j]) => new THREE.Vector2(-W/2 + i * C, H/2 - j * C));
+    const path = new THREE.Path();
+    pts.forEach((v, n) => {
+      const a = pts[(n - 1 + pts.length) % pts.length], b = pts[(n + 1) % pts.length];
+      const p0 = v.clone().add(a.clone().sub(v).normalize().multiplyScalar(FILLET));
+      const p1 = v.clone().add(b.clone().sub(v).normalize().multiplyScalar(FILLET));
+      n ? path.lineTo(p0.x, p0.y) : path.moveTo(p0.x, p0.y);
+      path.quadraticCurveTo(v.x, v.y, p1.x, p1.y);
+    });
+    path.closePath(); holes.push(path);
+  }
+  return holes;
+}
+
+// ---------- Utilidades de texto ----------
+function wrap(ctx, text, maxW) {
+  const words = String(text).split(/\s+/).filter(Boolean), lines = []; let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+  if (line) lines.push(line); return lines;
+}
+function fitText(ctx, text, maxW, size, weight, family) {
+  let s = size; do { ctx.font = `${weight} ${s}px ${family}`; s -= 2; } while (ctx.measureText(text).width > maxW && s > 14); return s + 2;
+}
+try { await Promise.race([Promise.all(['800 60px "Baloo 2"', '700 30px Nunito', '400 30px Nunito'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2000))]); } catch (e) {}
+
+// ---------- Textura del panel: tarjetas de texto detrás de cada puerta ----------
+const TP = 900;
+const tc = document.createElement('canvas'); tc.width = Math.round(W * TP); tc.height = Math.round(H * TP);
+const g = tc.getContext('2d');
+const P = (x, y) => [(x + W/2) * TP, (H/2 - y) * TP];
+const ICONS = [
+  (x, s, col) => { x.fillStyle = '#f3ead2'; x.strokeStyle = col; x.lineWidth = 4; [[-22, 4], [0, -6], [22, 6]].forEach(([a, b]) => { x.beginPath(); x.ellipse(a * s, b * s, 12 * s, 16 * s, 0, 0, 7); x.fill(); x.stroke(); }); },
+  (x, s, col) => { x.fillStyle = '#7cc242'; for (let k = 0; k < 5; k++) { x.beginPath(); x.arc((-36 + k * 17) * s, Math.sin(k) * 4 * s, 11 * s, 0, 7); x.fill(); } x.fillStyle = col; x.beginPath(); x.arc(38 * s, -4 * s, 13 * s, 0, 7); x.fill(); },
+  (x, s) => { x.fillStyle = '#9b7b3c'; x.beginPath(); x.moveTo(0, -34 * s); x.bezierCurveTo(26 * s, -20 * s, 20 * s, 26 * s, 0, 34 * s); x.bezierCurveTo(-20 * s, 26 * s, -26 * s, -20 * s, 0, -34 * s); x.fill(); x.strokeStyle = '#5d4520'; x.lineWidth = 4; x.beginPath(); x.moveTo(0, -48 * s); x.lineTo(0, -34 * s); x.stroke(); },
+  (x, s) => { x.fillStyle = YELLOW.wing; [[-1, -1], [1, -1]].forEach(([a]) => { x.beginPath(); x.ellipse(a * 20 * s, -10 * s, 20 * s, 16 * s, a * .5, 0, 7); x.fill(); x.beginPath(); x.ellipse(a * 14 * s, 14 * s, 12 * s, 11 * s, -a * .4, 0, 7); x.fill(); }); x.fillStyle = '#2a1d16'; x.fillRect(-3 * s, -24 * s, 6 * s, 46 * s); }
+];
+function drawPanel() {
+  const grd = g.createLinearGradient(0, 0, tc.width, tc.height);
+  grd.addColorStop(0, '#f6a24a'); grd.addColorStop(1, '#ec8a2e');
+  g.fillStyle = grd; g.fillRect(0, 0, tc.width, tc.height);
+  const rnd = rng(42);
+  for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(${rnd() < .5 ? 255 : 120},${rnd() < .5 ? 200 : 60},0,0.035)`; g.fillRect(rnd() * tc.width, rnd() * tc.height, 2, 2); }
+  COLS.forEach((q, i) => {
+    const d = q.door, [x0, y0] = P(d.left, d.top), w = DW * TP, h = DH * TP, col = DOOR_COLORS[i], tx = TEXTS[i];
+    g.fillStyle = 'rgba(60,25,0,.35)'; g.fillRect(x0 - 8, y0 - 8, w + 16, h + 16);           // marco/sombra
+    g.fillStyle = '#ffffff'; g.fillRect(x0, y0, w, h);                                         // tarjeta
+    g.strokeStyle = col; g.lineWidth = 10; g.strokeRect(x0 + 5, y0 + 5, w - 10, h - 10);
+    const pad = 22;
+    g.fillStyle = col; g.font = `800 ${fitText(g, tx.title, w - pad * 2 - 70, 34, 800, '"Baloo 2", sans-serif')}px "Baloo 2", sans-serif`;
+    g.textBaseline = 'top'; g.fillText(tx.title, x0 + pad, y0 + pad + 2);
+    g.save(); g.translate(x0 + w - pad - 30, y0 + pad + 24); ICONS[i](g, 0.62, col); g.restore();
+    g.fillStyle = '#2b1a0e';
+    let fsz = 20, lines;
+    do { g.font = `400 ${fsz}px Nunito, sans-serif`; lines = wrap(g, tx.text, w - pad * 2); fsz--; }
+    while (lines.length * (fsz + 1) * 1.25 > h - pad * 2 - 62 && fsz > 13);
+    const lh = (fsz + 1) * 1.25, maxL = Math.floor((h - pad * 2 - 62) / lh);
+    lines.slice(0, maxL).forEach((l, k) => g.fillText(l, x0 + pad, y0 + pad + 58 + k * lh));
+    // cerradura: placa alrededor del final de la ranura
+    const [lx, ly] = P(cx(q.ox), cy(q.oy + (MH - 1) * PITCH + TIP));
+    g.fillStyle = 'rgba(255,245,225,.55)'; g.beginPath(); g.arc(lx, ly, 0.072 * TP, 0, 7); g.fill();
+  });
+}
+drawPanel();
+const panelTex = new THREE.CanvasTexture(tc); panelTex.colorSpace = THREE.SRGBColorSpace; panelTex.anisotropy = 8;
+
+// ---------- Escena ----------
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#bfe3f5'); scene.fog = new THREE.Fog('#bfe3f5', 7, 18);
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 50);
+camera.position.set(0.55, 1.15, 2.9);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, PANEL_Y, 0); controls.enableDamping = true;
+controls.minDistance = 0.7; controls.maxDistance = 7; controls.maxPolarAngle = Math.PI * 0.49;
+
+scene.add(new THREE.HemisphereLight('#e8f6ff', '#c79a62', 0.9));
+const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
+sun.position.set(2.5, 4, 3.5); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -2.5, right: 2.5, top: 3, bottom: -1, near: 0.5, far: 12 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.01;
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(20, 48), new THREE.MeshStandardMaterial({ color: '#d9b98a', roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const matC = document.createElement('canvas'); matC.width = matC.height = 256;
+const mg = matC.getContext('2d'); mg.fillStyle = '#7fb8ad'; mg.fillRect(0, 0, 256, 256);
+mg.fillStyle = '#4e8c82'; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { mg.beginPath(); mg.ellipse(x * 32 + 16, y * 32 + 16, 9, 5, (x + y) % 2 ? 0 : Math.PI / 2, 0, 7); mg.fill(); }
+const matTex = new THREE.CanvasTexture(matC); matTex.wrapS = matTex.wrapT = THREE.RepeatWrapping; matTex.repeat.set(12, 6); matTex.colorSpace = THREE.SRGBColorSpace;
+const rubber = new THREE.Mesh(new THREE.BoxGeometry(4, 0.02, 2), new THREE.MeshStandardMaterial({ map: matTex, roughness: .9 }));
+rubber.position.y = 0.01; rubber.receiveShadow = true; scene.add(rubber);
+
+const panel = new THREE.Group(); panel.position.y = PANEL_Y; scene.add(panel);
+const backMat = new THREE.MeshStandardMaterial({ color: '#ef9136', roughness: .6 });
+const sideMat = new THREE.MeshStandardMaterial({ color: '#d8752a', roughness: .7 });
+const frontMat = new THREE.MeshStandardMaterial({ map: panelTex, roughness: .55 });
+let panelMesh = null;
+function buildPanel(holes) {
+  const rr = 0.03, s = new THREE.Shape();
+  s.moveTo(-W/2 + rr, -H/2); s.lineTo(W/2 - rr, -H/2); s.quadraticCurveTo(W/2, -H/2, W/2, -H/2 + rr);
+  s.lineTo(W/2, H/2 - rr); s.quadraticCurveTo(W/2, H/2, W/2 - rr, H/2); s.lineTo(-W/2 + rr, H/2);
+  s.quadraticCurveTo(-W/2, H/2, -W/2, H/2 - rr); s.lineTo(-W/2, -H/2 + rr); s.quadraticCurveTo(-W/2, -H/2, -W/2 + rr, -H/2);
+  s.holes = holes;
+  const pg = new THREE.ExtrudeGeometry(s, { depth: T, bevelEnabled: false, curveSegments: 8 });
+  pg.translate(0, 0, -T/2);
+  const pos = pg.attributes.position, uv = pg.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + W/2) / W, (pos.getY(i) + H/2) / H);
+  const capCount = pg.groups[0].count, half = capCount / 2;
+  pg.clearGroups(); pg.addGroup(0, half, 0); pg.addGroup(half, half, 2); pg.addGroup(capCount, pos.count - capCount, 1);
+  if (panelMesh) { panel.remove(panelMesh); panelMesh.geometry.dispose(); }
+  panelMesh = new THREE.Mesh(pg, [backMat, sideMat, frontMat]);
+  panelMesh.castShadow = panelMesh.receiveShadow = true; panel.add(panelMesh);
+}
+
+// postes, pernos y aros de cerradura
+const steel = new THREE.MeshStandardMaterial({ color: '#c9ced3', metalness: .35, roughness: .35 });
+const darkM = new THREE.MeshStandardMaterial({ color: '#2c2c2c', metalness: .6, roughness: .4 });
+[-1, 1].forEach(s => {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.85, 0.07), steel);
+  post.position.set(s * (W/2 + 0.045), 1.85 / 2, 0); post.castShadow = true; scene.add(post);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), darkM);
+  cap.position.set(s * (W/2 + 0.045), 1.85, 0); scene.add(cap);
+});
+const boltG = new THREE.CylinderGeometry(0.014, 0.014, 0.008, 18); boltG.rotateX(Math.PI / 2);
+[[-1, 1], [1, 1], [-1, -1], [1, -1], [-1, 0], [1, 0], [0, 1], [0, -1]].forEach(([sx, sy]) => [1, -1].forEach(sz => {
+  const b = new THREE.Mesh(boltG, darkM); b.position.set(sx * (W/2 - 0.035), sy * (H/2 - 0.035), sz * (T/2 + 0.004)); panel.add(b);
+}));
+const ringMats = COLS.map((q, i) => new THREE.MeshStandardMaterial({ color: DOOR_COLORS[i], roughness: .4, metalness: .2, emissive: DOOR_COLORS[i], emissiveIntensity: 0 }));
+COLS.forEach((q, i) => {
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.0045, 12, 48), ringMats[i]);
+  ring.position.set(cx(q.ox), cy(q.oy + (MH - 1) * PITCH + TIP), T/2 + 0.003); panel.add(ring);
+});
+
+// ---------- Puertas tipo casillero ----------
+function doorFrontTexture(i) {
+  const S = 512, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.fillStyle = DOOR_COLORS[i]; x.fillRect(0, 0, S, S);
+  const gl = x.createLinearGradient(0, 0, S, S); gl.addColorStop(0, 'rgba(255,255,255,.12)'); gl.addColorStop(1, 'rgba(0,0,0,.12)');
+  x.fillStyle = gl; x.fillRect(0, 0, S, S);
+  const tx = TEXTS[i], left = 120, maxW = S - left - 36;
+  x.fillStyle = '#fff'; x.textBaseline = 'alphabetic';
+  const fs = fitText(x, tx.title, maxW, 76, 800, '"Baloo 2", sans-serif');
+  x.font = `800 ${fs}px "Baloo 2", sans-serif`; x.fillText(tx.title, left, S / 2 + 6);
+  x.globalAlpha = .85; x.font = `700 ${fitText(x, tx.sub, maxW, 30, 700, 'Nunito, sans-serif')}px Nunito, sans-serif`;
+  x.fillText(tx.sub, left, S / 2 + 48); x.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+const doorGeo = new THREE.BoxGeometry(DW - 0.004, DH - 0.004, DT);
+const handleMat = new THREE.MeshStandardMaterial({ color: '#f7f7f2', roughness: .3, metalness: .1 });
+const doors = COLS.map((q, i) => {
+  const d = q.door;
+  const edge = new THREE.MeshStandardMaterial({ color: new THREE.Color(DOOR_COLORS[i]).multiplyScalar(.75), roughness: .5 });
+  const inner = new THREE.MeshStandardMaterial({ color: new THREE.Color(DOOR_COLORS[i]).lerp(new THREE.Color('#ffffff'), .25), roughness: .6 });
+  const front = new THREE.MeshStandardMaterial({ map: doorFrontTexture(i), roughness: .45 });
+  const mesh = new THREE.Mesh(doorGeo, [edge, edge, edge, edge, front, inner]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  const pivot = new THREE.Group();
+  pivot.position.set(d.right, (d.top + d.bottom) / 2, T/2 + 0.001);
+  mesh.position.set(-DW/2, 0, DT/2);
+  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, 0.07, 6, 12), handleMat);
+  handle.position.set(-DW + 0.03, 0, DT + 0.013); handle.castShadow = true;
+  [-1, 1].forEach(s => { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.014, 8), handleMat); st.rotation.x = Math.PI / 2; st.position.set(-DW + 0.03, s * 0.03, DT + 0.006); pivot.add(st); });
+  [-1, 1].forEach(s => { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.035, 10), steel); h.position.set(0.001, s * 0.085, 0.004); pivot.add(h); });
+  pivot.add(mesh, handle); panel.add(pivot);
+  return { pivot, front, open: 0, target: 0 };
+});
+
+// ---------- Mariposas (todas amarillas) ----------
+const WING = [
+  ['m', 0.004, 0.002],
+  ['b', 0.018, 0.05, 0.066, 0.064, 0.063, 0.026],
+  ['b', 0.061, 0.006, 0.032, 0.001, 0.007, -0.002],
+  ['b', 0.032, -0.008, 0.052, -0.03, 0.042, -0.047],
+  ['b', 0.033, -0.06, 0.011, -0.038, 0.004, -0.01]
+];
+function wingTo(target, map) {
+  WING.forEach(([op, ...a]) => {
+    const p = []; for (let i = 0; i < a.length; i += 2) p.push(...map(a[i], a[i + 1]));
+    op === 'm' ? target.moveTo(...p) : target.bezierCurveTo(...p);
+  });
+}
+const wingShape = new THREE.Shape(); wingTo(wingShape, (x, y) => [x, y]);
+const wingGeo = new THREE.ShapeGeometry(wingShape, 24);
+{ const pos = wingGeo.attributes.position, uv = wingGeo.attributes.uv;
+  for (let k = 0; k < pos.count; k++) uv.setXY(k, pos.getX(k) / 0.068, (pos.getY(k) + 0.065) / 0.13); }
+function wingTexture(col) {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  const map = (px, py) => [px / 0.068 * S, (1 - (py + 0.065) / 0.13) * S];
+  x.beginPath(); wingTo(x, map); x.closePath(); x.save(); x.clip();
+  const rg = x.createRadialGradient(0, S / 2, 10, 0, S / 2, S * 0.95);
+  rg.addColorStop(0, '#fff6d8'); rg.addColorStop(0.25, col.wing); rg.addColorStop(1, '#ffab00');
+  x.fillStyle = rg; x.fillRect(0, 0, S, S);
+  x.strokeStyle = col.dark; x.lineWidth = 3; x.globalAlpha = .5;
+  [[230, 40], [240, 110], [180, 30], [170, 215], [120, 235]].forEach(([ex, ey]) => { x.beginPath(); x.moveTo(6, S / 2); x.quadraticCurveTo(ex * .5, (ey + S / 2) / 2 - 10, ex, ey); x.stroke(); });
+  x.globalAlpha = 1;
+  x.beginPath(); wingTo(x, map); x.closePath(); x.lineWidth = 30; x.strokeStyle = '#2a1d16'; x.stroke();
+  x.fillStyle = '#fff';
+  [[215, 50], [236, 78], [232, 108], [150, 222], [175, 205]].forEach(([px, py]) => { x.beginPath(); x.arc(px, py, 7, 0, 7); x.fill(); });
+  x.fillStyle = '#2a1d16'; x.beginPath(); x.arc(150, 80, 15, 0, 7); x.fill();
+  x.fillStyle = '#fff6d8'; x.beginPath(); x.arc(150, 80, 6, 0, 7); x.fill();
+  x.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const wingTex = wingTexture(YELLOW);
+const bodyMat = new THREE.MeshStandardMaterial({ color: '#2a1d16', roughness: .6 });
+const bodyGeo = new THREE.CapsuleGeometry(0.0065, 0.05, 6, 12);
+const headGeo = new THREE.SphereGeometry(0.0085, 16, 12);
+const pegGeo = new THREE.CylinderGeometry(0.016, 0.016, T + 0.02, 20); pegGeo.rotateX(Math.PI / 2);
+const pegMat = new THREE.MeshStandardMaterial({ color: '#9aa1a7', metalness: .5, roughness: .35 });
+const backGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.01, 32); backGeo.rotateX(Math.PI / 2);
+const backMatB = new THREE.MeshStandardMaterial({ color: YELLOW.wing, roughness: .5 });
+function antenna(side) {
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0.036, 0.004), new THREE.Vector3(side * 0.008, 0.055, 0.012), new THREE.Vector3(side * 0.02, 0.066, 0.008));
+  const grp = new THREE.Group();
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 8, 6), bodyMat); tip.position.copy(curve.getPoint(1));
+  grp.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.0013, 6), bodyMat), tip); return grp;
+}
+const ZB = T / 2 + 0.016;
+const flies = COLS.map((q, i) => {
+  const wm = new THREE.MeshStandardMaterial({ map: wingTex, side: THREE.DoubleSide, roughness: .5, emissive: YELLOW.wing, emissiveIntensity: 0 });
+  const root = new THREE.Group(), heading = new THREE.Group(), bfly = new THREE.Group();
+  root.add(heading); bfly.position.z = ZB; heading.add(bfly);
+  const wings = [1, -1].map(sd => { const pv = new THREE.Group(); const m = new THREE.Mesh(wingGeo, wm); m.scale.x = sd; m.castShadow = true; pv.add(m); bfly.add(pv); return { pv, sd }; });
+  const body = new THREE.Mesh(bodyGeo, bodyMat); body.position.set(0, -0.006, 0.006); body.castShadow = true;
+  const head = new THREE.Mesh(headGeo, bodyMat); head.position.set(0, 0.03, 0.006);
+  bfly.add(body, head, antenna(1), antenna(-1));
+  const back = new THREE.Mesh(backGeo, backMatB); back.position.z = -(T / 2 + 0.008);
+  heading.add(new THREE.Mesh(pegGeo, pegMat), back);
+  root.traverse(o => { if (o.isMesh) o.userData.fly = i; });
+  panel.add(root);
+  return { i, root, heading, wings, wm, p: new THREE.Vector2(), ang: 0, angT: 0, flap: 0, speed: 0, inLock: false };
+});
+const pickables = []; flies.forEach(f => f.root.traverse(o => { if (o.isMesh) pickables.push(o); }));
+
+// ---------- Estado ----------
+let NETS = [], seed = 1;
+const place = f => f.root.position.set(f.p.x, f.p.y, 0);
+function newMaze(s) { seed = s; const { mask, nets } = buildMazes(seed); NETS = nets; buildPanel(buildHoles(mask)); reset(); }
+function reset() {
+  flies.forEach((f, i) => { f.p.set(...NETS[i].start); f.ang = f.angT = 0; f.inLock = false; place(f); });
+  doors.forEach(d => d.target = 0); updateScore();
+}
+
+// ---------- Movimiento por las ranuras ----------
+const closest = (s, p) => {
+  const ax = s[0][0], ay = s[0][1], bx = s[1][0], by = s[1][1];
+  const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / L2));
+  return new THREE.Vector2(ax + dx * t, ay + dy * t);
+};
+function moveToward(f, target) {
+  const STEP = 0.004, start = f.p.clone();
+  for (let k = 0; k < 40; k++) {
+    const dir = target.clone().sub(f.p), dist = dir.length();
+    if (dist < 1e-4) break;
+    const tent = f.p.clone().add(dir.multiplyScalar(Math.min(STEP, dist) / dist));
+    let best = null, bs = f.p.distanceTo(target) - 1e-6;
+    for (const s of NETS[f.i].segs) {
+      const q = closest(s, tent);
+      if (q.distanceTo(f.p) > STEP * 1.05 + 1e-6) continue;
+      const sc = q.distanceTo(target);
+      if (sc < bs) { bs = sc; best = q; }
+    }
+    if (!best) break;
+    f.p.copy(best);
+  }
+  const mv = f.p.clone().sub(start);
+  f.speed = mv.length();
+  if (f.speed > 1e-4) f.angT = Math.atan2(mv.y, mv.x) - Math.PI / 2;
+  place(f);
+  checkLock(f);
+}
+function checkLock(f) {
+  const inLock = f.p.distanceTo(new THREE.Vector2(...NETS[f.i].lock)) < 0.012;
+  if (inLock === f.inLock) return;
+  f.inLock = inLock; doors[f.i].target = inLock ? 1 : 0;
+  if (inLock) { f.angT = 0; chime(392 + f.i * 60); } else unlockTone();
+  updateScore();
+}
+
+// ---------- Sonido ----------
+let ac;
+const audio = () => (ac = ac || new (window.AudioContext || window.webkitAudioContext)());
+function tone(freqs, type, vol, gap, dur) {
+  try { const a = audio();
+    freqs.forEach((fq, i) => {
+      const o = a.createOscillator(), gn = a.createGain(), t = a.currentTime + i * gap;
+      o.type = type; o.frequency.value = fq;
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(vol, t + 0.02); gn.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(gn).connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+    });
+  } catch (e) {}
+}
+const chime = base => tone([0, 4, 7, 12].map(s => base * 2 ** (s / 12)), 'triangle', 0.14, 0.09, 0.5);
+const unlockTone = () => tone([330, 247], 'sine', 0.08, 0.08, 0.25);
+
+// ---------- Marcador ----------
+const cnt = document.getElementById('cnt'), dotsEl = document.getElementById('dots'), win = document.getElementById('win');
+dotsEl.innerHTML = DOOR_COLORS.map(c => `<i style="--c:${c}"></i>`).join('');
+const dots = [...dotsEl.children];
+function updateScore() {
+  const n = flies.filter(f => f.inLock).length;
+  cnt.textContent = `${n} / 4`;
+  dots.forEach((el, i) => { el.classList.toggle('on', flies[i].inLock); el.title = TEXTS[i].title; });
+  win.classList.toggle('show', n === 4);
+}
+document.getElementById('reset').addEventListener('click', reset);
+document.getElementById('again').addEventListener('click', () => newMaze(seed + 1));
+document.getElementById('newmaze').addEventListener('click', () => newMaze(seed + 1));
+
+// ---------- Editor de textos ----------
+const editor = document.getElementById('editor'), edGrid = document.getElementById('edGrid');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function fillEditor(src) {
+  edGrid.innerHTML = src.map((t, i) => `
+    <fieldset style="--c:${DOOR_COLORS[i]}"><legend>Puerta ${i + 1}</legend>
+      <label for="t${i}">Título</label><input id="t${i}" maxlength="24" value="${esc(t.title)}">
+      <label for="s${i}">Subtítulo</label><input id="s${i}" maxlength="36" value="${esc(t.sub)}">
+      <label for="x${i}">Texto de adentro</label><textarea id="x${i}" maxlength="180">${esc(t.text)}</textarea>
+    </fieldset>`).join('');
+}
+function applyTexts() {
+  drawPanel(); panelTex.needsUpdate = true;
+  doors.forEach((d, i) => { d.front.map.dispose(); d.front.map = doorFrontTexture(i); d.front.needsUpdate = true; });
+  updateScore();
+}
+document.getElementById('edit').addEventListener('click', () => { fillEditor(TEXTS); editor.classList.add('show'); document.getElementById('t0').focus(); });
+document.getElementById('edCancel').addEventListener('click', () => editor.classList.remove('show'));
+document.getElementById('edDefault').addEventListener('click', () => fillEditor(DEFAULT_TEXTS));
+editor.addEventListener('keydown', e => { if (e.key === 'Escape') editor.classList.remove('show'); });
+document.getElementById('edForm').addEventListener('submit', e => {
+  e.preventDefault();
+  TEXTS = TEXTS.map((t, i) => ({
+    title: document.getElementById('t' + i).value.trim() || DEFAULT_TEXTS[i].title,
+    sub: document.getElementById('s' + i).value.trim(),
+    text: document.getElementById('x' + i).value.trim()
+  }));
+  try { localStorage.setItem('mariposas-textos', JSON.stringify(TEXTS)); } catch (err) {}
+  applyTexts(); editor.classList.remove('show');
+});
+
+// ---------- Interacción ----------
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+let drag = null;
+function setNDC(e) { const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera); }
+function panelPoint() { const hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return null; panel.worldToLocal(hit); return new THREE.Vector2(hit.x, hit.y); }
+function pick() { const h = ray.intersectObjects(pickables, false)[0]; return h ? flies[h.object.userData.fly] : null; }
+function endDrag() { if (drag) { drag.target = null; drag = null; controls.enabled = true; canvas.style.cursor = 'default'; } }
+canvas.addEventListener('pointerdown', e => {
+  setNDC(e); const f = pick();
+  if (f) { drag = f; controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }
+});
+canvas.addEventListener('pointermove', e => {
+  setNDC(e);
+  if (drag) { const p = panelPoint(); if (p) drag.target = p; return; }
+  canvas.style.cursor = pick() ? 'grab' : 'default';
+});
+canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
+
+// ---------- Bucle ----------
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.fov = w < 600 ? 62 : w < 900 ? 50 : 42; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clock = new THREE.Clock();
+const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+newMaze(1);
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+  if (drag && drag.target) moveToward(drag, drag.target); else flies.forEach(f => f.speed *= 0.85);
+  doors.forEach((d, i) => {
+    d.open += Math.sign(d.target - d.open) * Math.min(Math.abs(d.target - d.open), dt * 2);
+    d.pivot.rotation.y = ease(d.open) * 1.8;
+    ringMats[i].emissiveIntensity = flies[i].inLock ? 0.6 + (reduce ? 0 : 0.25 * Math.sin(t * 4)) : 0;
+  });
+  flies.forEach(f => {
+    f.ang += wrapA(f.angT - f.ang) * Math.min(1, dt * 12);
+    f.heading.rotation.z = f.ang;
+    const active = Math.min(1, f.speed * 120);
+    const amp = reduce ? 0.05 : 0.12 + active * 0.75 + (f.inLock ? 0.25 : 0);
+    f.flap += dt * (3 + active * 14 + (f.inLock ? 3 : 0));
+    const a = Math.sin(f.flap) * amp * 0.5 + amp * 0.5;
+    f.wings.forEach(w => w.pv.rotation.y = -w.sd * a);
+    f.wm.emissiveIntensity = f.inLock ? 0.15 : 0;
+  });
+  controls.update();
+  renderer.render(scene, camera);
+});
+}
+</script>
+</body>
+</html>
