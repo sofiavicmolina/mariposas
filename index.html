@@ -318,6 +318,7 @@ function buildPanel(holes) {
 }
 
 // postes, pernos y aros de cerradura
+const steel = new THREE.MeshStandardMaterial({ color: '#c9ced3', metalness: .35, roughness: .35 });
 const postWood = new THREE.MeshStandardMaterial({ map: woodTexture(true), roughness: .8 });
 const darkM = new THREE.MeshStandardMaterial({ color: '#2c2c2c', metalness: .6, roughness: .4 });
 [-1, 1].forEach(s => {
