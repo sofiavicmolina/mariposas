@@ -16,6 +16,8 @@ header p{margin:0;font-size:clamp(12px,2vw,14px)}
 .scene{position:relative;overflow:hidden;border-radius:14px;background:#bfe3f5}
 #c{width:100%;height:100%;display:block;touch-action:none}
 .score{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:20px;background:#30271f;color:#fff8ec;font-size:13px;font-weight:600;pointer-events:none}
+#tour{position:absolute;top:12px;right:12px;margin:0;background:#30271f;color:#fff8ec}
+#tour-cue{position:absolute;bottom:50px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);padding:6px 12px;border-radius:14px;background:#30271f;color:#fff8ec;font-size:13px;pointer-events:none}
 .dots{display:flex;gap:5px}
 .dots i{width:12px;height:12px;border-radius:50%;border:2px solid var(--c)}
 .dots i.on{background:var(--c)}
@@ -29,6 +31,8 @@ button:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
   <header><h1>Laberinto de mariposas</h1><p>Lleva cada mariposa hasta el aro de su puerta.</p></header>
   <section class="scene" aria-label="Laberinto interactivo">
     <canvas id="c" aria-label="Tablero 3D con cuatro laberintos y mariposas" aria-describedby="instructions"></canvas>
+    <button id="tour" type="button">Ver recorrido en primera persona</button>
+    <div id="tour-cue" role="status" hidden></div>
     <div class="score"><span id="cnt" role="status">0 / 4</span><div class="dots" id="dots" aria-hidden="true"></div></div>
     <div id="win" hidden><strong>¡Todas las puertas abiertas!</strong><br><button id="again">Jugar otra vez</button></div>
   </section>
@@ -628,10 +632,12 @@ function panelPoint() { const hit = new THREE.Vector3(); if (!ray.ray.intersectP
 function pick() { const h = ray.intersectObjects(pickables, false)[0]; return h ? flies[h.object.userData.fly] : null; }
 function endDrag() { if (drag) { drag.target = null; drag = null; controls.enabled = true; canvas.style.cursor = 'default'; } }
 canvas.addEventListener('pointerdown', e => {
+  if (tour) return;
   setNDC(e); const f = pick();
   if (f) { drag = f; controls.enabled = false; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; }
 });
 canvas.addEventListener('pointermove', e => {
+  if (tour) return;
   setNDC(e);
   if (drag) { const p = panelPoint(); if (p) drag.target = p; return; }
   canvas.style.cursor = pick() ? 'grab' : 'default';
@@ -651,11 +657,98 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clock = new THREE.Clock();
 const ease = t => t < .5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+// ---------- Escena guiada en primera persona ----------
+const tourButton = document.getElementById('tour'), tourCue = document.getElementById('tour-cue');
+const boardView = camera.position.clone(), boardTarget = controls.target.clone();
+const walker = new THREE.Vector3(), gaze = new THREE.Vector3();
+const firstColumn = COLS[0];
+const firstRoute = ROUTES[0];
+const startCell = (firstColumn.oy + firstRoute.start[1]) * GX + firstColumn.ox + firstRoute.start[0];
+const lockCell = (firstColumn.oy + LOCK_ROW) * GX + firstColumn.ox;
+function routeToFirstDoor() {
+  const queue = [startCell], previous = new Map([[startCell, null]]);
+  for (let i = 0; i < queue.length && !previous.has(lockCell); i++) {
+    const cell = queue[i];
+    for (const next of [cell - 1, cell + 1, cell - GX, cell + GX]) {
+      if (!mask[next] || previous.has(next)) continue;
+      previous.set(next, cell); queue.push(next);
+    }
+  }
+  const route = [];
+  for (let cell = lockCell; cell != null; cell = previous.get(cell)) {
+    route.unshift(new THREE.Vector2(cx(cell % GX), cy(Math.floor(cell / GX))));
+  }
+  return route;
+}
+const tourRoute = routeToFirstDoor();
+let tour = null;
+function finishTour() {
+  if (tour?.interacting) flies[0].speed = 0;
+  tour = null;
+  camera.position.copy(boardView);
+  controls.target.copy(boardTarget);
+  controls.enabled = true;
+  controls.update();
+  tourCue.hidden = true;
+  tourButton.textContent = 'Ver recorrido en primera persona';
+}
+function startTour() {
+  endDrag();
+  tour = { time: 0, interacting: false };
+  controls.enabled = false;
+  tourButton.textContent = 'Salir del recorrido';
+  tourCue.hidden = false;
+  updateTour(0);
+}
+function setTourCue(text) {
+  if (tourCue.textContent !== text) tourCue.textContent = text;
+}
+function updateTour(dt) {
+  tour.time += dt;
+  const t = tour.time;
+  if (t < 4.2) {
+    const z = THREE.MathUtils.lerp(6.3, .3, t / 4.2);
+    const bob = reduce ? 0 : Math.sin(t * 11) * .022;
+    walker.set(trailCenter(z), 1.58 + bob, z);
+    gaze.set(trailCenter(z - 2.4), 1.38, z - 2.4).lerp(boardTarget, ease(THREE.MathUtils.smoothstep(t, 1.2, 4.2)));
+    setTourCue('Llegamos a la estación de mariposas');
+  } else if (t < 6) {
+    const approach = ease((t - 4.2) / 1.8);
+    walker.set(trailCenter(.3), 1.58, .3).lerp(boardView, approach);
+    gaze.copy(boardTarget);
+    setTourCue('Nos acercamos al tablero');
+  } else {
+    walker.copy(boardView);
+    gaze.copy(boardTarget);
+    const f = flies[0];
+    if (!tour.interacting) {
+      tour.interacting = true;
+      f.p.copy(tourRoute[0]); f.angT = 0;
+      place(f); checkLock(f);
+    }
+    const progress = THREE.MathUtils.clamp((t - 6) / 7, 0, 1) * (tourRoute.length - 1);
+    const segment = Math.min(tourRoute.length - 2, Math.floor(progress));
+    const from = tourRoute[segment], to = tourRoute[segment + 1];
+    f.p.copy(from).lerp(to, progress - segment);
+    f.speed = progress < tourRoute.length - 1 ? .016 : 0;
+    if (f.speed) f.angT = Math.atan2(to.y - from.y, to.x - from.x) - Math.PI / 2;
+    place(f); checkLock(f);
+    setTourCue(f.inLock ? '¡Se abrió la puerta del huevo!' : 'La mariposa sigue la ranura hasta su puerta');
+    if (t >= 15.1) { finishTour(); return; }
+  }
+  camera.position.copy(walker);
+  camera.lookAt(gaze);
+}
+tourButton.addEventListener('click', () => { if (tour) finishTour(); else startTour(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && tour) finishTour(); });
+
 buildPanel(buildHoles(mask));
 reset();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
-  if (drag && drag.target) moveToward(drag, drag.target); else flies.forEach(f => f.speed *= 0.85);
+  if (tour) updateTour(dt);
+  else if (drag && drag.target) moveToward(drag, drag.target);
+  else flies.forEach(f => f.speed *= 0.85);
   doors.forEach((d, i) => {
     d.open += Math.sign(d.target - d.open) * Math.min(Math.abs(d.target - d.open), dt * 2);
     d.pivot.rotation.y = ease(d.open) * 1.8;
@@ -671,7 +764,7 @@ renderer.setAnimationLoop(() => {
     f.wings.forEach(w => w.pv.rotation.y = -w.sd * a);
     f.wm.emissiveIntensity = f.inLock ? 0.15 : 0;
   });
-  controls.update();
+  if (!tour) controls.update();
   renderer.render(scene, camera);
 });
 }
