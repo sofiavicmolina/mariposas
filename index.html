@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Laberinto de mariposas 3D</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
@@ -32,7 +32,7 @@ button:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
     <div class="score"><span id="cnt" role="status">0 / 4</span><div class="dots" id="dots" aria-hidden="true"></div></div>
     <div id="win" hidden><strong>¡Todas las puertas abiertas!</strong><br><button id="again">Jugar otra vez</button></div>
   </section>
-  <p id="instructions" hidden>Arrastra una mariposa para moverla o arrastra el fondo para girar el tablero.</p>
+  <p id="instructions" hidden>arrastra una mariposa para moverla y llevala hasta la puerta para descubrir más</p>
 </main>
 
 <script type="importmap">
@@ -156,7 +156,7 @@ function wrap(ctx, text, maxW) {
 function fitText(ctx, text, maxW, size, weight, family) {
   let s = size; do { ctx.font = `${weight} ${s}px ${family}`; s -= 2; } while (ctx.measureText(text).width > maxW && s > 14); return s + 2;
 }
-try { await Promise.race([Promise.all(['800 60px Poppins', '700 30px Poppins', '400 30px Poppins'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2000))]); } catch (e) {}
+try { await Promise.race([Promise.all(['300 39px Poppins', '800 60px Poppins', '700 30px Poppins', '400 30px Poppins'].map(f => document.fonts.load(f))), new Promise(r => setTimeout(r, 2000))]); } catch (e) {}
 
 // ---------- Textura del panel: tarjetas de texto detrás de cada puerta ----------
 const TP = 900;
@@ -197,14 +197,16 @@ function woodTexture(vertical = false) {
 function drawPanel() {
   paintWood(g, tc.width, tc.height);
   const instructions = document.getElementById('instructions').textContent;
-  const bannerWidth = tc.width * .84;
-  g.fillStyle = '#30271f';
-  g.fillRect((tc.width - bannerWidth) / 2, 18, bannerWidth, 57);
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#fff8ec';
-  const size = fitText(g, instructions, bannerWidth - 36, 39, 700, 'Poppins, sans-serif');
-  g.font = `700 ${size}px Poppins, sans-serif`;
+  g.save();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const size = fitText(g, instructions, tc.width * .84 - 36, 43, 300, 'Poppins, sans-serif');
+  g.font = `300 ${size}px Poppins, sans-serif`;
+  g.fillStyle = 'rgba(255, 212, 156, .75)';
+  g.fillText(instructions, tc.width / 2, 49);
+  g.fillStyle = '#402916';
   g.fillText(instructions, tc.width / 2, 47);
+  g.restore();
   COLS.forEach((q, i) => {
     const d = q.door, [x0, y0] = P(d.left, d.top), w = DW * TP, h = DH * TP, col = DOOR_COLORS[i], tx = TEXTS[i];
     g.fillStyle = 'rgba(60,25,0,.35)'; g.fillRect(x0 - 8, y0 - 8, w + 16, h + 16);           // marco/sombra
