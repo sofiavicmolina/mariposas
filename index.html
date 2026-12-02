@@ -46,16 +46,13 @@ button:focus-visible{outline:3px solid #2f7dd1;outline-offset:2px}
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 {
-// ---------- Textos de las puertas (editables) ----------
-const DEFAULT_TEXTS = [
-  { title: 'Huevo',     sub: 'Etapa 1', text: 'La mariposa pone huevos diminutos debajo de las hojas. De cada uno saldrá una oruga.' },
-  { title: 'Oruga',     sub: 'Etapa 2', text: 'La oruga come hojas sin parar y crece tanto que cambia de piel varias veces.' },
-  { title: 'Crisálida', sub: 'Etapa 3', text: 'La oruga se envuelve y descansa. Por dentro, su cuerpo se transforma por completo.' },
-  { title: 'Mariposa',  sub: 'Etapa 4', text: 'Sale una mariposa con alas de colores. Vuela de flor en flor bebiendo néctar.' }
+// ---------- Textos de las puertas ----------
+const TEXTS = [
+  { title: "Polinización", text: "al alimentarse del néctar de las flores, pueden transportar polen de una planta a otra, favoreciendo la reproducción vegetal y la formación de frutos y semillas." },
+  { title: "Cadena alimentaria", text: "tanto las orugas como las mariposas adultas sirven de alimento para aves, arañas y otros insectos, contribuyendo al equilibrio ecológico." },
+  { title: "Bioindicadores ambientales", text: "el seguimiento de sus poblaciones puede ayudar a identificar cambios en la vegetación, la disponibilidad de alimento y las condiciones ambientales." },
+  { title: "Conservación de la biodiversidad", text: "enriquecen la diversidad de insectos del ecosistema y favorecen las interacciones entre animales y plantas." }
 ];
-let TEXTS;
-try { TEXTS = JSON.parse(localStorage.getItem('mariposas-textos')) || null; } catch (e) { TEXTS = null; }
-if (!Array.isArray(TEXTS) || TEXTS.length !== 4) TEXTS = DEFAULT_TEXTS.map(t => ({ ...t }));
 
 const DOOR_COLORS = ['#F9A61A', '#C60000', '#6DA6B5', '#9EBD4A'];
 const YELLOW = { wing: '#ffc21a', dark: '#7a4a00' };
@@ -167,12 +164,6 @@ const TP = 900;
 const tc = document.createElement('canvas'); tc.width = Math.round(W * TP); tc.height = Math.round(H * TP);
 const g = tc.getContext('2d');
 const P = (x, y) => [(x + W/2) * TP, (H/2 - y) * TP];
-const ICONS = [
-  (x, s, col) => { x.fillStyle = '#f3ead2'; x.strokeStyle = col; x.lineWidth = 4; [[-22, 4], [0, -6], [22, 6]].forEach(([a, b]) => { x.beginPath(); x.ellipse(a * s, b * s, 12 * s, 16 * s, 0, 0, 7); x.fill(); x.stroke(); }); },
-  (x, s, col) => { x.fillStyle = '#7cc242'; for (let k = 0; k < 5; k++) { x.beginPath(); x.arc((-36 + k * 17) * s, Math.sin(k) * 4 * s, 11 * s, 0, 7); x.fill(); } x.fillStyle = col; x.beginPath(); x.arc(38 * s, -4 * s, 13 * s, 0, 7); x.fill(); },
-  (x, s) => { x.fillStyle = '#9b7b3c'; x.beginPath(); x.moveTo(0, -34 * s); x.bezierCurveTo(26 * s, -20 * s, 20 * s, 26 * s, 0, 34 * s); x.bezierCurveTo(-20 * s, 26 * s, -26 * s, -20 * s, 0, -34 * s); x.fill(); x.strokeStyle = '#5d4520'; x.lineWidth = 4; x.beginPath(); x.moveTo(0, -48 * s); x.lineTo(0, -34 * s); x.stroke(); },
-  (x, s) => { x.fillStyle = YELLOW.wing; [[-1, -1], [1, -1]].forEach(([a]) => { x.beginPath(); x.ellipse(a * 20 * s, -10 * s, 20 * s, 16 * s, a * .5, 0, 7); x.fill(); x.beginPath(); x.ellipse(a * 14 * s, 14 * s, 12 * s, 11 * s, -a * .4, 0, 7); x.fill(); }); x.fillStyle = '#2a1d16'; x.fillRect(-3 * s, -24 * s, 6 * s, 46 * s); }
-];
 function paintWood(ctx, w, h, vertical = false) {
   const random = rng(42);
   ctx.save();
@@ -216,18 +207,24 @@ function drawPanel() {
     g.fillStyle = 'rgba(60,25,0,.35)'; g.fillRect(x0 - 8, y0 - 8, w + 16, h + 16);           // marco/sombra
     g.fillStyle = '#ffffff'; g.fillRect(x0, y0, w, h);                                         // tarjeta
     g.strokeStyle = col; g.lineWidth = 10; g.strokeRect(x0 + 5, y0 + 5, w - 10, h - 10);
-    const pad = 22;
-    g.fillStyle = '#36261c'; g.textAlign = 'center'; g.font = `800 ${fitText(g, tx.title, w - pad * 2, 29, 800, 'Poppins, sans-serif')}px Poppins, sans-serif`;
-    g.textBaseline = 'top'; g.fillText(tx.title, x0 + w / 2, y0 + 13);
-    g.save(); g.translate(x0 + w / 2, y0 + 60); ICONS[i](g, 0.42, col); g.restore();
+    const maxWidth = w - 30;
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillStyle = '#36261c'; g.font = '800 18px Poppins, sans-serif';
+    const heading = wrap(g, tx.title + ':', maxWidth);
+    heading.forEach((line, k) => g.fillText(line, x0 + w / 2, y0 + 14 + k * 21));
+
     g.fillStyle = '#2b1a0e';
-    let fsz = 20, lines;
-    do { g.font = `400 ${fsz}px Poppins, sans-serif`; lines = wrap(g, tx.text, w - pad * 2); fsz--; }
-    while (lines.length * (fsz + 1) * 1.25 > h - pad * 2 - 62 && fsz > 13);
-    const lh = (fsz + 1) * 1.25, maxL = Math.floor((h - pad * 2 - 62) / lh);
-    const visibleLines = lines.slice(0, maxL);
-    const firstY = y0 + 80 + (h - 96 - visibleLines.length * lh) / 2;
-    visibleLines.forEach((line, k) => g.fillText(line, x0 + w / 2, firstY + k * lh));
+    const bodyTop = y0 + 19 + heading.length * 21;
+    const bodyHeight = y0 + h - 13 - bodyTop;
+    let size = 17, lines, lineHeight;
+    do {
+      g.font = `400 ${size}px Poppins, sans-serif`;
+      lines = wrap(g, tx.text, maxWidth);
+      lineHeight = size * 1.25;
+      size--;
+    } while (lines.length * lineHeight > bodyHeight && size > 0);
+    const firstY = bodyTop + (bodyHeight - lines.length * lineHeight) / 2;
+    lines.forEach((line, k) => g.fillText(line, x0 + w / 2, firstY + k * lineHeight));
     // cerradura: placa alrededor del final de la ranura
     const [lx, ly] = P(cx(q.ox), cy(q.oy + LOCK_ROW));
     g.fillStyle = 'rgba(255,245,225,.55)'; g.beginPath(); g.arc(lx, ly, 0.072 * TP, 0, 7); g.fill();
@@ -441,10 +438,15 @@ function doorFrontTexture(i) {
   x.fillStyle = gl; x.fillRect(0, 0, S, S);
   const tx = TEXTS[i], center = S / 2, maxW = S - 154;
   x.fillStyle = i === 1 ? '#fff' : '#241b13'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const fs = fitText(x, tx.title, maxW, 76, 800, 'Poppins, sans-serif');
-  x.font = `800 ${fs}px Poppins, sans-serif`; x.fillText(tx.title, center, center - 25);
-  x.globalAlpha = .85; x.font = `700 ${fitText(x, tx.sub, maxW, 30, 700, 'Poppins, sans-serif')}px Poppins, sans-serif`;
-  x.fillText(tx.sub, center, center + 35); x.globalAlpha = 1;
+  let size = 66, lines;
+  do {
+    x.font = `800 ${size}px Poppins, sans-serif`;
+    lines = wrap(x, tx.title, maxW);
+    if (lines.length <= 3 && lines.every(line => x.measureText(line).width <= maxW)) break;
+    size -= 2;
+  } while (size > 0);
+  const lineHeight = size * 1.16;
+  lines.forEach((line, k) => x.fillText(line, center, center + (k - (lines.length - 1) / 2) * lineHeight));
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 const doorGeo = new THREE.BoxGeometry(DW - 0.004, DH - 0.004, DT);
@@ -733,7 +735,7 @@ function updateTour(dt) {
     f.speed = progress < tourRoute.length - 1 ? .016 : 0;
     if (f.speed) f.angT = Math.atan2(to.y - from.y, to.x - from.x) - Math.PI / 2;
     place(f); checkLock(f);
-    setTourCue(f.inLock ? '¡Se abrió la puerta del huevo!' : 'La mariposa sigue la ranura hasta su puerta');
+    setTourCue(f.inLock ? '¡Se abrió la puerta de Polinización!' : 'La mariposa sigue la ranura hasta su puerta');
     if (t >= 15.1) { finishTour(); return; }
   }
   camera.position.copy(walker);
