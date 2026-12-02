@@ -241,9 +241,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#bfe3f5'); scene.fog = new THREE.Fog('#bfe3f5', 8, 27);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 50);
-camera.position.set(0.35, 1.18, 3.25);
+camera.position.set(0.3, 1.18, 3.45);
 const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, .94, 0); controls.enableDamping = true;
+controls.target.set(-.27, .94, .04); controls.enableDamping = true;
 controls.minDistance = 0.7; controls.maxDistance = 7; controls.maxPolarAngle = Math.PI * 0.49;
 
 scene.add(new THREE.HemisphereLight('#e8f6ff', '#c79a62', 0.9));
@@ -344,7 +344,14 @@ treeSites.forEach(([x, z], i) => {
 });
 scene.add(trunks, branches, crowns);
 
-const panel = new THREE.Group(); panel.position.y = PANEL_Y; scene.add(panel);
+// La normal de la estación sigue la tangente del sendero a su altura.
+const station = new THREE.Group();
+const trailStep = .01;
+const trailSlope = (trailCenter(trailStep) - trailCenter(-trailStep)) / (2 * trailStep);
+station.rotation.y = Math.atan(trailSlope);
+scene.add(station);
+
+const panel = new THREE.Group(); panel.position.y = PANEL_Y; station.add(panel);
 const backMat = new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: .8 });
 const sideMat = new THREE.MeshStandardMaterial({ color: '#88613e', roughness: .8 });
 const frontMat = new THREE.MeshStandardMaterial({ map: panelTex, roughness: .55 });
@@ -372,10 +379,45 @@ const postWood = new THREE.MeshStandardMaterial({ map: woodTexture(true), roughn
 const darkM = new THREE.MeshStandardMaterial({ color: '#2c2c2c', metalness: .6, roughness: .4 });
 [-1, 1].forEach(s => {
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 1.85, 0.07), postWood);
-  post.position.set(s * (W/2 + 0.045), 1.85 / 2, 0); post.castShadow = true; scene.add(post);
+  post.position.set(s * (W/2 + 0.045), 1.85 / 2, 0); post.castShadow = true; station.add(post);
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), darkM);
-  cap.position.set(s * (W/2 + 0.045), 1.85, 0); scene.add(cap);
+  cap.position.set(s * (W/2 + 0.045), 1.85, 0); station.add(cap);
 });
+// Señal de la estación: cuatro alas amarillas sobre una placa oscura.
+function stationSignTexture() {
+  const art = document.createElement('canvas');
+  art.width = art.height = 512;
+  const ctx = art.getContext('2d');
+  ctx.fillStyle = '#1e1e1e'; ctx.fillRect(0, 0, 512, 512);
+  ctx.translate(256, 256);
+  ctx.fillStyle = '#ffea64';
+  for (const x of [-1, 1]) {
+    for (const y of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(x * 9, y * 118, x * 103, y * 194, x * 198, y * 195);
+      ctx.bezierCurveTo(x * 196, y * 96, x * 117, y * 8, 0, 0);
+      ctx.fill();
+    }
+  }
+  const texture = new THREE.CanvasTexture(art);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+const sign = new THREE.Group();
+sign.position.set(-W / 2 - .46, 0, .16);
+const signEdge = new THREE.MeshStandardMaterial({ color: '#29241e', roughness: .85 });
+const signFace = new THREE.MeshStandardMaterial({ map: stationSignTexture(), roughness: .82 });
+const signPost = new THREE.Mesh(new THREE.BoxGeometry(.075, .88, .075), signEdge);
+signPost.position.y = .44;
+const signPlaque = new THREE.Mesh(new THREE.BoxGeometry(.57, .57, .055),
+  [signEdge, signEdge, signEdge, signEdge, signFace, signFace]);
+signPlaque.position.y = 1.04;
+signPost.castShadow = signPlaque.castShadow = true;
+sign.add(signPost, signPlaque);
+station.add(sign);
+
 const boltG = new THREE.CylinderGeometry(0.014, 0.014, 0.008, 18); boltG.rotateX(Math.PI / 2);
 [[-1, 1], [1, 1], [-1, -1], [1, -1], [-1, 0], [1, 0], [0, -1]].forEach(([sx, sy]) => [1, -1].forEach(sz => {
   const b = new THREE.Mesh(boltG, darkM); b.position.set(sx * (W/2 - 0.035), sy * (H/2 - 0.035), sz * (T/2 + 0.004)); panel.add(b);
@@ -577,7 +619,8 @@ document.getElementById('again').addEventListener('click', reset);
 
 // ---------- Interacción ----------
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const panelNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(station.quaternion);
+const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(panelNormal, station.position);
 let drag = null;
 function setNDC(e) { const r = canvas.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera); }
 function panelPoint() { const hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return null; panel.worldToLocal(hit); return new THREE.Vector2(hit.x, hit.y); }
@@ -599,7 +642,7 @@ function resize() {
   const { clientWidth: w, clientHeight: h } = canvas;
   if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.33, .38 / camera.aspect)));
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(.33, .45 / camera.aspect)));
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(canvas); resize();
